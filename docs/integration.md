@@ -10,11 +10,9 @@ l'e-mail en file et un worker l'envoie par SMTP.
 |---|---|
 | Un consommateur | Créé par un administrateur dans l'UI (`https://notifier.flyasky.com`). Fournir : un **nom** (2–100 caractères) et un **préfixe d'adresse** (2–100 caractères). |
 | Une adresse d'expéditeur | Déduite du préfixe : `<préfixe>@flyasky.com`. Elle est fixe, l'appelant ne la choisit pas. |
-| Des identifiants | Remis **une seule fois** à la création : une clé d'API `nk_…`, et un secret HMAC `nsk_…` si vous choisissez la signature. Conservez-les dans un gestionnaire de secrets. |
+| Des identifiants | Remis **une seule fois** à la création : une clé d'API `nk_…`
+Conservez-les dans un gestionnaire de secrets. |
 | Un accès réseau | `https://backend.flyasky.com/notifier` (gateway). Aucune autre URL à connaître. |
-
-Rien d'autre : pas de compte sur le gateway, pas de jeton `auth`. Le notifier
-authentifie lui-même ses appelants, le gateway ne vérifie rien.
 
 ## Envoyer un e-mail
 

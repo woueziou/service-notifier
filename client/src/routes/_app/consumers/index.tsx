@@ -254,7 +254,7 @@ function ConsumersPage() {
               <Link to="/consumers/$consumerId" params={{ consumerId: c.id }} className="truncate font-bold">
                 {c.name}
               </Link>
-              <ConsumerStateBadge consumer={c} />
+              {c.suspended ? <ConsumerStateBadge consumer={c} /> : <HealthBadge stats={c.stats} />}
             </div>
             <div className="mt-1.5 flex items-center justify-between gap-3 text-muted-foreground">
               <span className="truncate font-mono text-sm">{c.sender_email}</span>

@@ -1,6 +1,8 @@
 package service
 
 import (
+	"errors"
+	"strings"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -31,11 +33,18 @@ func NewDispatchService(jobRepo *repository.JobRepo, rdb *redis.Client, streamNa
 	}
 }
 
+// ErrInvalidSubject rejects subjects that would add lines to the message headers.
+var ErrInvalidSubject = errors.New("subject contains a line break")
+
 // Enqueue validates and adds an email job to the Redis stream.
 func (s *DispatchService) Enqueue(ctx context.Context, consumer *model.Consumer, req *model.SendRequest) (*model.SendResponse, error) {
 	// Validate
 	if len(req.To) == 0 {
 		return nil, fmt.Errorf("at least one recipient required")
+	}
+
+	if strings.ContainsAny(req.Subject, "\r\n") {
+		return nil, ErrInvalidSubject
 	}
 
 	// Create job record

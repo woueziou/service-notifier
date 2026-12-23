@@ -61,18 +61,48 @@ func generateID() string {
 
 // --- Middleware: Real IP -----------------------------------------------------
 
-// RealIPMiddleware parses X-Forwarded-For and X-Real-IP headers and updates
-// the request's RemoteAddr.
+// RealIPMiddleware replaces RemoteAddr with the client address.
 func RealIPMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			parts := strings.Split(xff, ",")
-			r.RemoteAddr = strings.TrimSpace(parts[0])
-		} else if xri := r.Header.Get("X-Real-Ip"); xri != "" {
-			r.RemoteAddr = xri
-		}
+		r.RemoteAddr = extractIP(r)
 		next.ServeHTTP(w, r)
 	})
+}
+
+var defaultTrustedProxies = "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
+
+var trustedProxies = parseCIDRs(defaultTrustedProxies)
+
+func parseCIDRs(list string) []*net.IPNet {
+	var out []*net.IPNet
+	for _, v := range strings.Split(list, ",") {
+		if _, n, err := net.ParseCIDR(strings.TrimSpace(v)); err == nil {
+			out = append(out, n)
+		} else if strings.TrimSpace(v) != "" {
+			slog.Error("ignored invalid trusted proxy", "value", v)
+		}
+	}
+	return out
+}
+
+func setTrustedProxies(list string) {
+	if list == "" {
+		list = defaultTrustedProxies
+	}
+	trustedProxies = parseCIDRs(list)
+}
+
+func isTrustedProxy(address string) bool {
+	ip := net.ParseIP(address)
+	if ip == nil {
+		return false
+	}
+	for _, n := range trustedProxies {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // --- Middleware: Panic Recovery ----------------------------------------------
@@ -256,19 +286,36 @@ func LoggerMiddleware(next http.Handler) http.Handler {
 
 // --- Helpers ----------------------------------------------------------------
 
+// extractIP returns the client address. Forwarding headers are believed only
+// when the peer is a trusted proxy, reading X-Forwarded-For from the right
+// because a client can write anything on the left.
 func extractIP(r *http.Request) string {
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		peer = r.RemoteAddr
+	}
+	if !isTrustedProxy(peer) {
+		return peer
+	}
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 		parts := strings.Split(xff, ",")
-		return strings.TrimSpace(parts[0])
+		last := peer
+		for i := len(parts) - 1; i >= 0; i-- {
+			ip := strings.TrimSpace(parts[i])
+			if net.ParseIP(ip) == nil {
+				break // not written by a proxy: stop at the last hop we know
+			}
+			if !isTrustedProxy(ip) {
+				return ip
+			}
+			last = ip
+		}
+		return last
 	}
-	if xri := r.Header.Get("X-Real-Ip"); xri != "" {
+	if xri := r.Header.Get("X-Real-Ip"); net.ParseIP(xri) != nil {
 		return xri
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
+	return peer
 }
 
 type statusWriter struct {
@@ -315,11 +362,16 @@ func RateLimitMiddleware(rl *service.RateLimiter, maxPerMinute int) func(http.Ha
 
 // IPRateLimitMiddleware enforces per-IP rate limits for DDoS protection.
 func IPRateLimitMiddleware(rl *service.RateLimiter, maxPerMinute int) func(http.Handler) http.Handler {
+	return ipRateLimit(rl, "ip:", maxPerMinute)
+}
+
+// ipRateLimit counts requests per client address in the named bucket.
+func ipRateLimit(rl *service.RateLimiter, bucket string, maxPerMinute int) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ip := extractIP(r)
 
-			allowed, err := rl.Allow(r.Context(), "ip:"+ip, maxPerMinute)
+			allowed, err := rl.Allow(r.Context(), bucket+ip, maxPerMinute)
 			if err != nil {
 				slog.Error("ip rate limit check failed", "ip", ip, "error", err)
 				next.ServeHTTP(w, r)
@@ -354,9 +406,7 @@ func BodySizeLimitMiddleware(maxBytes int64) func(http.Handler) http.Handler {
 // CORSMiddleware allows cross-origin requests from configured origins.
 // It handles preflight OPTIONS requests and sets the appropriate headers.
 //
-// When credentials are required (cookies), the origin must be explicit —
-// the wildcard "*" is replaced with the request's Origin header for
-// credentialed requests per the CORS spec.
+// Only origins listed explicitly may send credentials.
 func CORSMiddleware(allowedOrigins string) func(http.Handler) http.Handler {
 	// Pre-parse allowed origins into a set for fast lookup
 	origins := parseOrigins(allowedOrigins)
@@ -372,9 +422,7 @@ func CORSMiddleware(allowedOrigins string) func(http.Handler) http.Handler {
 				var allowedOrigin string
 				switch {
 				case allowAll:
-					// For credentialed requests, echo back the specific origin.
-					// For non-credentialed, we could use "*", but echoing is simpler.
-					allowedOrigin = origin
+					allowedOrigin = "*" // browsers then refuse to send credentials
 				case origins[origin]:
 					allowedOrigin = origin
 				default:
@@ -387,7 +435,9 @@ func CORSMiddleware(allowedOrigins string) func(http.Handler) http.Handler {
 
 				w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
 				w.Header().Set("Vary", "Origin")
-				w.Header().Set("Access-Control-Allow-Credentials", "true")
+				if !allowAll {
+					w.Header().Set("Access-Control-Allow-Credentials", "true")
+				}
 
 				// Handle preflight
 				if r.Method == http.MethodOptions {

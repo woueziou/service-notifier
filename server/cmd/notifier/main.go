@@ -107,6 +107,8 @@ func main() {
 		SMTPFrom:       cfg.SMTPFrom,
 		CORSOrigin:     cfg.CORSOrigin,
 		CookiePath:     cfg.SessionCookiePath,
+		CookieSecure: cfg.SessionCookieSecure,
+		TrustedProxies: cfg.TrustedProxies,
 		Port:           cfg.Port,
 	}
 
@@ -218,7 +220,7 @@ func initSecretProvider(masterKey string) (repository.HMACSecretProvider, error)
 		if err != nil {
 			return nil, fmt.Errorf("generate hmac master key: %w", err)
 		}
-		slog.Warn("HMAC_MASTER_KEY not set — generated temporary key (dev mode only)", "key", generated)
+		slog.Warn("HMAC_MASTER_KEY not set — using a temporary key (dev mode only): stored HMAC secrets will not survive a restart")
 		masterKey = generated
 	} else {
 		if err := auth.ValidateHMACMasterKey(masterKey); err != nil {

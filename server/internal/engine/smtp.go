@@ -32,9 +32,9 @@ func (e *SMTPEngine) Send(ctx context.Context, msg *EmailMessage) error {
 
 	// Build MIME message
 	var buf bytes.Buffer
-	buf.WriteString(fmt.Sprintf("From: %s\r\n", msg.From))
-	buf.WriteString(fmt.Sprintf("To: %s\r\n", strings.Join(msg.To, ", ")))
-	buf.WriteString(fmt.Sprintf("Subject: %s\r\n", msg.Subject))
+	buf.WriteString(fmt.Sprintf("From: %s\r\n", headerValue(msg.From)))
+	buf.WriteString(fmt.Sprintf("To: %s\r\n", headerValue(strings.Join(msg.To, ", "))))
+	buf.WriteString(fmt.Sprintf("Subject: %s\r\n", headerValue(msg.Subject)))
 	buf.WriteString("MIME-Version: 1.0\r\n")
 	buf.WriteString("Content-Type: text/html; charset=\"UTF-8\"\r\n")
 	buf.WriteString("\r\n")
@@ -60,3 +60,8 @@ func (e *SMTPEngine) Send(ctx context.Context, msg *EmailMessage) error {
 
 	return nil
 }
+
+var lineBreaks = strings.NewReplacer("\r", " ", "\n", " ")
+
+// headerValue keeps a value on its own header line.
+func headerValue(v string) string { return lineBreaks.Replace(v) }

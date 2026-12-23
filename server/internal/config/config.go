@@ -12,14 +12,14 @@ type Config struct {
 	WriteTimeout int    `env:"WRITE_TIMEOUT_SECONDS" envDefault:"30"`
 
 	// PostgreSQL
-	DatabaseURL string `env:"DATABASE_URL" envDefault:"postgres://postgres:P0stgr3s_Pssw0rd_2024@localhost:5432/notifier?sslmode=disable"`
+	DatabaseURL string `env:"DATABASE_URL" envDefault:"postgres://postgres@localhost:5432/notifier?sslmode=disable"`
 
 	// Redis — use REDIS_URL for single-connection-string config.
 	// Falls back to individual REDIS_HOST/PORT/PASSWORD/DB if URL is empty.
 	RedisURL string `env:"REDIS_URL" envDefault:""`
 	RedisHost string `env:"REDIS_HOST" envDefault:"localhost"`
 	RedisPort int    `env:"REDIS_PORT" envDefault:"6379"`
-	RedisPass string `env:"REDIS_PASSWORD" envDefault:"Rd1s_P@ssw0rd_2024"`
+	RedisPass string `env:"REDIS_PASSWORD" envDefault:""`
 	RedisDB   int    `env:"REDIS_DB" envDefault:"0"`
 
 	// SMTP
@@ -50,10 +50,17 @@ type Config struct {
 	HMACMasterKey string `env:"HMAC_MASTER_KEY" envDefault:""`
 
 	// CORS
-	// Comma-separated allowed origins for cross-origin requests from the admin UI.
-	// Set to "*" to allow all origins (not compatible with credentialed requests).
-	// Examples: "https://notifier.example.com" or "https://notifier.example.com,https://admin.example.com"
-	CORSOrigin string `env:"CORS_ORIGIN" envDefault:"*"`
+	// Comma-separated origins allowed to call the API with the session cookie,
+	// e.g. "https://notifier.example.com". Empty: same origin only.
+	// "*" allows any origin, without credentials.
+	CORSOrigin string `env:"CORS_ORIGIN" envDefault:""`
+
+	// Addresses (CIDR) whose X-Forwarded-For is believed, comma separated.
+	// Empty: loopback and private networks.
+	TrustedProxies string `env:"TRUSTED_PROXIES" envDefault:""`
+
+	// Set to false only when the console is served over plain HTTP.
+	SessionCookieSecure bool `env:"SESSION_COOKIE_SECURE" envDefault:"true"`
 
 	// Session cookie path. Behind the gateway (https://backend.flyasky.com/notifier)
 	// set it to "/notifier" so the cookie is not sent to the other services.

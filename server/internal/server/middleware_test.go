@@ -127,6 +127,7 @@ func TestExtractIP_NoHeaders(t *testing.T) {
 
 func TestExtractIP_XForwardedFor(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "10.1.1.1:4000"
 	r.Header.Set("X-Forwarded-For", "10.0.0.1, 10.0.0.2")
 
 	ip := extractIP(r)
@@ -137,6 +138,7 @@ func TestExtractIP_XForwardedFor(t *testing.T) {
 
 func TestExtractIP_XRealIP(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "10.1.1.1:4000"
 	r.Header.Set("X-Real-Ip", "10.0.0.5")
 
 	ip := extractIP(r)
@@ -147,7 +149,9 @@ func TestExtractIP_XRealIP(t *testing.T) {
 
 func TestExtractIP_XForwardedFor_TakesPriority(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "10.1.1.1:4000"
 	r.Header.Set("X-Forwarded-For", "10.0.0.1")
+	r.RemoteAddr = "10.1.1.1:4000"
 	r.Header.Set("X-Real-Ip", "10.0.0.2")
 
 	ip := extractIP(r)

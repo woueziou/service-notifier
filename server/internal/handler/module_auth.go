@@ -3,11 +3,15 @@ package handler
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"math/big"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"woueziou/notifier/internal/engine"
@@ -30,15 +34,35 @@ const (
 	loginCodePrefix   = "admin:logincode:"
 	sessionPrefix     = "admin:session:"
 	loginCodeTTL      = 15 * time.Minute
+	loginTriesPrefix  = "admin:logintries:"
+	loginAskedPrefix  = "admin:loginasked:"
+	challengeCookie   = "login_challenge"
+	maxCodeTries      = 5  // wrong codes before that browser's code is cancelled
+	maxCodeRequests   = 5  // codes per address and client per loginCodeTTL
+	maxCodesPerEmail  = 20 // codes per address per loginCodeTTL, all clients
 	defaultSessionTTL = 8 * time.Hour
 )
 
 // --- Types ---
 
 type SessionData struct {
+	UserID    string          `json:"user_id"`
 	Email     string          `json:"email"`
 	Role      model.AdminRole `json:"role"`
 	CreatedAt time.Time       `json:"created_at"`
+}
+
+type pendingLogin struct {
+	Email string `json:"email"`
+	Code  string `json:"code"`
+}
+
+// clientAddress is the address set by the real-IP middleware, without port.
+func clientAddress(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
 }
 
 // --- Auth Module ---
@@ -50,43 +74,55 @@ type AuthModule struct {
 	fromEmail string
 	// cookiePath scopes the session cookie (e.g. "/notifier" behind the gateway,
 	// so it is not sent to the other services of the same domain).
-	cookiePath string
+	cookiePath   string
+	cookieSecure bool
 }
 
-func NewAuthModule(adminRepo *repository.AdminUserRepo, rdb *redis.Client, smtp *engine.SMTPEngine, fromEmail, cookiePath string) *AuthModule {
+func NewAuthModule(adminRepo *repository.AdminUserRepo, rdb *redis.Client, smtp *engine.SMTPEngine, fromEmail, cookiePath string, cookieSecure bool) *AuthModule {
 	if cookiePath == "" {
 		cookiePath = "/"
 	}
 	return &AuthModule{
-		adminRepo:  adminRepo,
-		rdb:        rdb,
-		smtp:       smtp,
-		fromEmail:  fromEmail,
-		cookiePath: cookiePath,
+		adminRepo:    adminRepo,
+		rdb:          rdb,
+		smtp:         smtp,
+		fromEmail:    fromEmail,
+		cookiePath:   cookiePath,
+		cookieSecure: cookieSecure,
 	}
 }
 
 // sessionCookie builds the session cookie; set and cleared with the same path,
 // otherwise the browser keeps the old one on logout.
 func (m *AuthModule) sessionCookie(value string, maxAge int) *http.Cookie {
+	return m.cookie("session", value, maxAge)
+}
+
+func (m *AuthModule) cookie(name, value string, maxAge int) *http.Cookie {
 	return &http.Cookie{
-		Name:     "session",
+		Name:     name,
 		Value:    value,
 		Path:     m.cookiePath,
 		HttpOnly: true,
+		Secure:   m.cookieSecure,
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   maxAge,
 	}
 }
 
-func (m *AuthModule) Register(s *fuego.Server) {
-	fuego.Post(s, "/auth/request-login", m.requestLogin)
-	fuego.Post(s, "/auth/verify-login", m.verifyLogin)
+// Register adds the routes; public wraps the two unauthenticated login routes.
+func (m *AuthModule) Register(s *fuego.Server, public ...func(http.Handler) http.Handler) {
+	limits := make([]fuego.RouteOption, len(public))
+	for i, mw := range public {
+		limits[i] = fuego.OptionMiddleware(mw)
+	}
+	fuego.Post(s, "/auth/request-login", m.requestLogin, limits...)
+	fuego.Post(s, "/auth/verify-login", m.verifyLogin, limits...)
 	fuego.Post(s, "/auth/logout", m.logout)
-	fuego.Get(s, "/auth/me", m.me, fuego.OptionMiddleware(SessionAuthMiddleware(m.rdb)))
-	fuego.Get(s, "/auth/admin-users", m.listAdminUsers, fuego.OptionMiddleware(SessionAuthMiddleware(m.rdb)), fuego.OptionMiddleware(RequireRole(model.RoleAdmin)))
-	fuego.Post(s, "/auth/admin-users", m.addAdminUser, fuego.OptionMiddleware(SessionAuthMiddleware(m.rdb)), fuego.OptionMiddleware(RequireRole(model.RoleAdmin)))
-	fuego.Delete(s, "/auth/admin-users/{id}", m.deleteAdminUser, fuego.OptionMiddleware(SessionAuthMiddleware(m.rdb)), fuego.OptionMiddleware(RequireRole(model.RoleSuperAdmin)))
+	fuego.Get(s, "/auth/me", m.me, fuego.OptionMiddleware(SessionAuthMiddleware(m.rdb, m.adminRepo)))
+	fuego.Get(s, "/auth/admin-users", m.listAdminUsers, fuego.OptionMiddleware(SessionAuthMiddleware(m.rdb, m.adminRepo)), fuego.OptionMiddleware(RequireRole(model.RoleAdmin)))
+	fuego.Post(s, "/auth/admin-users", m.addAdminUser, fuego.OptionMiddleware(SessionAuthMiddleware(m.rdb, m.adminRepo)), fuego.OptionMiddleware(RequireRole(model.RoleAdmin)))
+	fuego.Delete(s, "/auth/admin-users/{id}", m.deleteAdminUser, fuego.OptionMiddleware(SessionAuthMiddleware(m.rdb, m.adminRepo)), fuego.OptionMiddleware(RequireRole(model.RoleSuperAdmin)))
 }
 
 // --- Request/Response types ---
@@ -130,40 +166,89 @@ func (m *AuthModule) requestLogin(c fuego.ContextWithBody[requestLoginBody]) (an
 		return nil, fuego.BadRequestError{Title: "invalid request body", Detail: err.Error()}
 	}
 
+	// Counted for every address, known or not, so the answer reveals nothing.
+	// The tight limit is per client: a stranger cannot use up someone else's.
+	who := strings.ToLower(strings.TrimSpace(req.Email))
+	sent := map[string]string{"status": "check_your_email"}
+	mine, err := m.countWithin(c.Context(), loginAskedPrefix+who+"|"+clientAddress(c.Request()))
+	if err != nil {
+		return nil, fuego.InternalServerError{Title: "failed to store code"}
+	}
+	if mine > maxCodeRequests {
+		return sent, nil
+	}
+	all, err := m.countWithin(c.Context(), loginAskedPrefix+who)
+	if err != nil {
+		return nil, fuego.InternalServerError{Title: "failed to store code"}
+	}
+	if all > maxCodesPerEmail {
+		slog.Warn("login code limit reached for an address", "email", who)
+		return sent, nil
+	}
+
+	// The code only works in the browser holding this challenge.
+	challenge, err := generateSessionID()
+	if err != nil {
+		return nil, fuego.InternalServerError{Title: "failed to generate code"}
+	}
+	http.SetCookie(c.Response(), m.cookie(challengeCookie, challenge, int(loginCodeTTL.Seconds())))
+
 	// Look up the email — always respond 200 to avoid leaking which emails are registered
 	user, _ := m.adminRepo.FindByEmail(c.Context(), req.Email)
 	if user == nil {
 		// Silently succeed to prevent email enumeration
-		return map[string]string{"status": "check_your_email"}, nil
+		return sent, nil
 	}
 
-	// Generate a 6-digit code
+	// Generate an 8-digit code
 	code, err := generateLoginCode()
 	if err != nil {
 		return nil, fuego.InternalServerError{Title: "failed to generate code"}
 	}
 
-	// Store in Redis with TTL
-	key := loginCodePrefix + req.Email
-	if err := m.rdb.Set(c.Context(), key, code, loginCodeTTL).Err(); err != nil {
+	stored, err := json.Marshal(pendingLogin{Email: who, Code: code})
+	if err == nil {
+		err = m.rdb.Set(c.Context(), loginCodePrefix+challenge, stored, loginCodeTTL).Err()
+	}
+	if err != nil {
 		return nil, fuego.InternalServerError{Title: "failed to store code"}
 	}
 
 	// Send email
-	msg := &engine.EmailMessage{
+	msg := m.loginMessage(user, code)
+
+	// Sent in the background: neither the delay nor a failure tells a caller
+	// whether the address belongs to an account.
+	ctx := context.WithoutCancel(c.Context())
+	go func() {
+		if err := m.smtp.Send(ctx, msg); err != nil {
+			slog.Error("failed to send login email", "error", err)
+		}
+	}()
+
+	return map[string]string{"status": "check_your_email"}, nil
+}
+
+// loginMessage is addressed to the account, never to what the caller typed:
+// a case-insensitive match can fold look-alike letters into another mailbox.
+func (m *AuthModule) loginMessage(user *model.AdminUser, code string) *engine.EmailMessage {
+	return &engine.EmailMessage{
 		From:    m.fromEmail,
-		To:      []string{req.Email},
+		To:      []string{user.Email},
 		Subject: "Your Notifier Admin Login Code",
 		Body:    fmt.Sprintf(loginCodeEmailHTML, code, int(loginCodeTTL.Minutes())),
 	}
-	if err := m.smtp.Send(c.Context(), msg); err != nil {
-		// Log but don't expose — code is stored, user just won't receive it
-		// In production, this would need alerting
-		fmt.Println(err)
-		return nil, fuego.InternalServerError{Title: "failed to send login email"}
-	}
+}
 
-	return map[string]string{"status": "check_your_email"}, nil
+// countWithin increments a counter that expires loginCodeTTL after its first use.
+func (m *AuthModule) countWithin(ctx context.Context, key string) (int64, error) {
+	pipe := m.rdb.TxPipeline()
+	pipe.SetNX(ctx, key, 0, loginCodeTTL)
+	n := pipe.Incr(ctx, key)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return 0, err
+	}
+	return n.Val(), nil
 }
 
 func (m *AuthModule) verifyLogin(c fuego.ContextWithBody[verifyLoginBody]) (any, error) {
@@ -172,15 +257,35 @@ func (m *AuthModule) verifyLogin(c fuego.ContextWithBody[verifyLoginBody]) (any,
 		return nil, fuego.BadRequestError{Title: "invalid request body", Detail: err.Error()}
 	}
 
-	// Validate code from Redis
-	key := loginCodePrefix + req.Email
-	storedCode, err := m.rdb.Get(c.Context(), key).Result()
-	if err != nil || storedCode != req.Code {
-		return nil, fuego.UnauthorizedError{Title: "invalid or expired code"}
+	who := strings.ToLower(strings.TrimSpace(req.Email))
+	denied := fuego.UnauthorizedError{Title: "invalid or expired code"}
+	cookie, err := c.Request().Cookie(challengeCookie)
+	if err != nil || cookie.Value == "" {
+		return nil, denied
+	}
+	key := loginCodePrefix + cookie.Value
+
+	// The attempt is counted before the comparison, so parallel guesses count too.
+	tries, err := m.countWithin(c.Context(), loginTriesPrefix+cookie.Value)
+	if err != nil {
+		return nil, fuego.InternalServerError{Title: "failed to check code"}
+	}
+	if tries > maxCodeTries {
+		m.rdb.Del(c.Context(), key)
+		return nil, denied
+	}
+	var pending pendingLogin
+	data, err := m.rdb.Get(c.Context(), key).Bytes()
+	if err != nil || json.Unmarshal(data, &pending) != nil || pending.Email != who ||
+		subtle.ConstantTimeCompare([]byte(pending.Code), []byte(req.Code)) != 1 {
+		return nil, denied
 	}
 
-	// Delete the used code immediately (one-time use)
-	m.rdb.Del(c.Context(), key)
+	// One-time use: only the request that removes the code gets a session.
+	if n, err := m.rdb.Del(c.Context(), key).Result(); err != nil || n == 0 {
+		return nil, denied
+	}
+	m.rdb.Del(c.Context(), loginTriesPrefix+cookie.Value)
 
 	// Re-fetch the user to ensure they still exist
 	user, err := m.adminRepo.FindByEmail(c.Context(), req.Email)
@@ -195,6 +300,7 @@ func (m *AuthModule) verifyLogin(c fuego.ContextWithBody[verifyLoginBody]) (any,
 	}
 
 	session := SessionData{
+		UserID:    user.ID,
 		Email:     user.Email,
 		Role:      user.Role,
 		CreatedAt: time.Now(),
@@ -318,8 +424,14 @@ func (m *AuthModule) deleteAdminUser(c fuego.ContextNoBody) (any, error) {
 
 // --- Middleware ---
 
-// SessionAuthMiddleware validates the session cookie against Redis.
-func SessionAuthMiddleware(rdb *redis.Client) func(http.Handler) http.Handler {
+// adminFinder is the account lookup the session check needs.
+type adminFinder interface {
+	FindByEmail(ctx context.Context, email string) (*model.AdminUser, error)
+}
+
+// SessionAuthMiddleware validates the session cookie against Redis, then the
+// account itself, so that a removal or a role change applies at once.
+func SessionAuthMiddleware(rdb *redis.Client, admins adminFinder) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			cookie, err := r.Cookie("session")
@@ -340,6 +452,20 @@ func SessionAuthMiddleware(rdb *redis.Client) func(http.Handler) http.Handler {
 				http.Error(w, `{"error":"unauthorized","message":"corrupted session"}`, http.StatusUnauthorized)
 				return
 			}
+
+			user, err := admins.FindByEmail(r.Context(), session.Email)
+			if err != nil {
+				slog.Error("session account lookup failed", "error", err)
+				http.Error(w, `{"error":"internal","message":"cannot check account"}`, http.StatusInternalServerError)
+				return
+			}
+			// A deleted then re-added address is another account.
+			if user == nil || user.ID != session.UserID {
+				rdb.Del(r.Context(), key)
+				http.Error(w, `{"error":"unauthorized","message":"account removed"}`, http.StatusUnauthorized)
+				return
+			}
+			session.Role = user.Role
 
 			ctx := context.WithValue(r.Context(), AdminUserContextKey, &session)
 			next.ServeHTTP(w, r.WithContext(ctx))
@@ -418,11 +544,11 @@ func roleRank(role model.AdminRole) int {
 // --- Helpers ---
 
 func generateLoginCode() (string, error) {
-	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	n, err := rand.Int(rand.Reader, big.NewInt(100000000))
 	if err != nil {
 		return "", fmt.Errorf("generate login code: %w", err)
 	}
-	return fmt.Sprintf("%06d", n.Int64()), nil
+	return fmt.Sprintf("%08d", n.Int64()), nil
 }
 
 func generateSessionID() (string, error) {

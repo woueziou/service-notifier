@@ -4,15 +4,15 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/go-fuego/fuego"
+	"github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
 	"woueziou/notifier/internal/engine"
 	"woueziou/notifier/internal/handler"
 	"woueziou/notifier/internal/model"
 	"woueziou/notifier/internal/repository"
 	"woueziou/notifier/internal/service"
-	"github.com/getkin/kin-openapi/openapi3"
-	"github.com/go-fuego/fuego"
-	"github.com/redis/go-redis/v9"
-	"gorm.io/gorm"
 )
 
 // ConfigAdapter bridges config values between main.go and the server setup.
@@ -25,6 +25,8 @@ type ConfigAdapter struct {
 	SMTPEngine     *engine.SMTPEngine
 	SMTPFrom       string
 	CORSOrigin     string
+	CookieSecure   bool
+	TrustedProxies string
 	CookiePath     string
 	Port           int
 }
@@ -40,6 +42,7 @@ func NewFuegoServer(db *gorm.DB, rdb *redis.Client, cfg *ConfigAdapter) *fuego.S
 	consumerSvc := service.NewConsumerService(consumerRepo, cfg.SecretProvider)
 	dispatchSvc := service.NewDispatchService(jobRepo, rdb, cfg.StreamName, cfg.DLQStream, cfg.MaxRetries, cfg.SenderDomain)
 	rateLimiter := service.NewRateLimiter(rdb)
+	setTrustedProxies(cfg.TrustedProxies)
 
 	// --- Fuego server (global CORS middleware wrapped outside mux for preflight) ---
 	s := fuego.NewServer(
@@ -97,12 +100,12 @@ func NewFuegoServer(db *gorm.DB, rdb *redis.Client, cfg *ConfigAdapter) *fuego.S
 	dispatchModule.Register(s, dispatchAuth...)
 
 	// Auth (email-based login with magic codes)
-	authModule := handler.NewAuthModule(repository.NewAdminUserRepo(db), rdb, cfg.SMTPEngine, cfg.SMTPFrom, cfg.CookiePath)
-	authModule.Register(s)
+	authModule := handler.NewAuthModule(repository.NewAdminUserRepo(db), rdb, cfg.SMTPEngine, cfg.SMTPFrom, cfg.CookiePath, cfg.CookieSecure)
+	authModule.Register(s, ipRateLimit(rateLimiter, "auth-ip:", 20))
 
 	// Admin routes: session required, write operations require admin+
 	adminAuth := []func(http.Handler) http.Handler{
-		handler.SessionAuthMiddleware(rdb),
+		handler.SessionAuthMiddleware(rdb, repository.NewAdminUserRepo(db)),
 		handler.RequireRoleForWrite(model.RoleAdmin),
 	}
 	consumerModule := handler.NewConsumerModule(consumerSvc, cfg.SenderDomain)

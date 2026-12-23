@@ -213,6 +213,8 @@ func AuditMiddleware(auditRepo *repository.AuditRepo) func(http.Handler) http.Ha
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+			ctx, info := handler.WithAuditInfo(r.Context())
+			r = r.WithContext(ctx)
 			next.ServeHTTP(sw, r)
 
 			consumerID := ""
@@ -226,6 +228,7 @@ func AuditMiddleware(auditRepo *repository.AuditRepo) func(http.Handler) http.Ha
 				Endpoint:   r.URL.Path,
 				Method:     r.Method,
 				StatusCode: sw.status,
+				JobID:      info.JobID,
 			}
 			if err := auditRepo.Log(r.Context(), entry); err != nil {
 				slog.Error("audit log failed", "error", err)

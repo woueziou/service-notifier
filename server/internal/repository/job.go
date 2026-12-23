@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"woueziou/notifier/internal/model"
@@ -42,29 +43,103 @@ func (r *JobRepo) ListByConsumer(ctx context.Context, consumerID string, limit, 
 	return jobs, nil
 }
 
-func (r *JobRepo) ListAll(ctx context.Context, consumerID, status string, limit, offset int) ([]model.Job, int64, error) {
-	var jobs []model.Job
+// JobFilter selects and orders jobs for the admin list.
+type JobFilter struct {
+	ConsumerID string
+	Status     string
+	Query      string     // matched against recipients, subject and id
+	From       *time.Time // inclusive
+	To         *time.Time // exclusive
+	Sort       string     // a key of JobSortColumns, default created_at
+	Ascending  bool
+	Limit      int
+	Offset     int
+}
+
+// JobSortColumns is the only source of column names used in ORDER BY.
+var JobSortColumns = map[string]string{
+	"created_at": "created_at",
+	"status":     "status",
+	"subject":    "subject",
+	"to":         `"to"`,
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// ListAll returns a page of jobs without their bodies, and the total matching the filter.
+func (r *JobRepo) ListAll(ctx context.Context, f JobFilter) ([]model.Job, int64, error) {
+	jobs := []model.Job{}
 	query := r.db.WithContext(ctx).Model(&model.Job{})
 
-	if consumerID != "" {
-		query = query.Where("consumer_id = ?", consumerID)
+	if f.ConsumerID != "" {
+		query = query.Where("consumer_id = ?", f.ConsumerID)
 	}
-	if status != "" {
-		query = query.Where("status = ?", status)
+	if f.Status != "" {
+		query = query.Where("status = ?", f.Status)
+	}
+	if f.Query != "" {
+		like := "%" + likeEscaper.Replace(strings.ToLower(f.Query)) + "%"
+		query = query.Where(
+			`LOWER("to") LIKE ? ESCAPE '\' OR LOWER(subject) LIKE ? ESCAPE '\' OR LOWER(CAST(id AS TEXT)) LIKE ? ESCAPE '\'`,
+			like, like, like,
+		)
+	}
+	if f.From != nil {
+		query = query.Where("created_at >= ?", *f.From)
+	}
+	if f.To != nil {
+		query = query.Where("created_at < ?", *f.To)
 	}
 
-	// Count total
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("count jobs: %w", err)
 	}
 
-	// Fetch page
-	if err := query.Order("created_at DESC").Limit(limit).Offset(offset).Find(&jobs).Error; err != nil {
+	column, ok := JobSortColumns[f.Sort]
+	if !ok {
+		column = "created_at"
+	}
+	dir := " DESC"
+	if f.Ascending {
+		dir = " ASC"
+	}
+	// id breaks ties so that pages stay stable.
+	if err := query.Omit("body").Order(column + dir + ", id" + dir).
+		Limit(f.Limit).Offset(f.Offset).Find(&jobs).Error; err != nil {
 		return nil, 0, fmt.Errorf("list jobs: %w", err)
 	}
 
 	return jobs, total, nil
+}
+
+// MarkPending resets a job that is about to be replayed.
+func (r *JobRepo) MarkPending(ctx context.Context, id string) error {
+	return r.db.WithContext(ctx).Model(&model.Job{}).
+		Where("id = ? AND status = ?", id, model.JobStatusFailed).
+		Updates(map[string]interface{}{"status": model.JobStatusPending, "error": ""}).Error
+}
+
+// DayCount is the number of jobs of one status on one local day.
+type DayCount struct {
+	Day    string
+	Status model.JobStatus
+	Count  int64
+}
+
+// Activity counts jobs per local day and status since the given instant (PostgreSQL).
+func (r *JobRepo) Activity(ctx context.Context, since time.Time, timezone, consumerID string) ([]DayCount, error) {
+	var rows []DayCount
+	query := r.db.WithContext(ctx).Model(&model.Job{}).
+		Select("to_char(created_at AT TIME ZONE ?, 'YYYY-MM-DD') AS day, status, COUNT(*) AS count", timezone).
+		Where("created_at >= ?", since)
+	if consumerID != "" {
+		query = query.Where("consumer_id = ?", consumerID)
+	}
+	if err := query.Group("1, 2").Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("job activity: %w", err)
+	}
+	return rows, nil
 }
 
 func (r *JobRepo) MarkDelivered(ctx context.Context, id string) error {
@@ -74,6 +149,7 @@ func (r *JobRepo) MarkDelivered(ctx context.Context, id string) error {
 		Updates(map[string]interface{}{
 			"status":       model.JobStatusDelivered,
 			"delivered_at": &now,
+			"error":        "",
 		}).Error; err != nil {
 		return fmt.Errorf("mark delivered: %w", err)
 	}

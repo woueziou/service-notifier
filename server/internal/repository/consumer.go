@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"woueziou/notifier/internal/auth"
 	"woueziou/notifier/internal/model"
@@ -110,20 +112,62 @@ func (r *ConsumerRepo) AuthenticateHMAC(ctx context.Context, consumerID string, 
 	return consumer, nil
 }
 
+// ErrConsumerNotFound is returned when an update targets no consumer.
+var ErrConsumerNotFound = errors.New("consumer not found")
+
+func (r *ConsumerRepo) update(ctx context.Context, id string, values map[string]interface{}) error {
+	res := r.db.WithContext(ctx).Model(&model.Consumer{}).Where("id = ?", id).Updates(values)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrConsumerNotFound
+	}
+	return nil
+}
+
 func (r *ConsumerRepo) Suspend(ctx context.Context, id, reason string) error {
-	return r.db.WithContext(ctx).Model(&model.Consumer{}).
-		Where("id = ?", id).
-		Updates(map[string]interface{}{
-			"suspended": true,
-			"active":    false,
-		}).Error
+	now := time.Now()
+	return r.update(ctx, id, map[string]interface{}{
+		"suspended":        true,
+		"active":           false,
+		"suspended_reason": reason,
+		"suspended_at":     &now,
+	})
 }
 
 func (r *ConsumerRepo) Reactivate(ctx context.Context, id string) error {
-	return r.db.WithContext(ctx).Model(&model.Consumer{}).
-		Where("id = ?", id).
-		Updates(map[string]interface{}{
-			"suspended": false,
-			"active":    true,
-		}).Error
+	return r.update(ctx, id, map[string]interface{}{
+		"suspended":        false,
+		"active":           true,
+		"suspended_reason": "",
+		"suspended_at":     nil,
+	})
+}
+
+// NameExists also looks at deleted consumers: their name stays reserved.
+func (r *ConsumerRepo) NameExists(ctx context.Context, name string) (bool, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Unscoped().Model(&model.Consumer{}).Where("name = ?", name).Count(&n).Error
+	return n > 0, err
+}
+
+// RotateSecrets replaces both credentials; the previous ones stop working at once.
+func (r *ConsumerRepo) RotateSecrets(ctx context.Context, id, apiKeyHash, hmacSecretEncrypted string) error {
+	return r.update(ctx, id, map[string]interface{}{
+		"api_key_hash":          apiKeyHash,
+		"hmac_secret_encrypted": hmacSecretEncrypted,
+	})
+}
+
+// Delete is a soft delete: the consumer can no longer authenticate, its history stays.
+func (r *ConsumerRepo) Delete(ctx context.Context, id string) error {
+	res := r.db.WithContext(ctx).Delete(&model.Consumer{}, "id = ?", id)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrConsumerNotFound
+	}
+	return nil
 }

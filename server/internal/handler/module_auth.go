@@ -267,14 +267,23 @@ func (m *AuthModule) addAdminUser(c fuego.ContextWithBody[addAdminUserBody]) (an
 		return nil, fuego.ForbiddenError{Title: "cannot assign super_admin role"}
 	}
 
+	switch req.Role {
+	case model.RoleViewer, model.RoleAdmin, model.RoleSuperAdmin:
+	default:
+		return nil, fuego.BadRequestError{Title: "unknown role"}
+	}
+
 	// Check if email already exists
 	existing, _ := m.adminRepo.FindByEmail(c.Context(), req.Email)
 	if existing != nil {
 		return nil, fuego.ConflictError{Title: "email already registered as admin"}
 	}
 
-	// Lookup who created this user (by email)
-	createdBy := &session.Email
+	// created_by is a UUID: resolve the author's account from the session email.
+	var createdBy *string
+	if author, err := m.adminRepo.FindByEmail(c.Context(), session.Email); err == nil && author != nil {
+		createdBy = &author.ID
+	}
 
 	user, err := m.adminRepo.Create(c.Context(), req.Email, req.Role, createdBy)
 	if err != nil {

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"woueziou/notifier/internal/model"
@@ -28,6 +29,8 @@ func (m *ConsumerModule) Register(s *fuego.Server, middlewares ...func(http.Hand
 	fuego.Get(s, "/admin/consumers", m.list, opts...)
 	fuego.Get(s, "/admin/consumers/{id}", m.getByID, opts...)
 	fuego.Post(s, "/admin/consumers", m.create, opts...)
+	fuego.Post(s, "/admin/consumers/{id}/rotate-key", m.rotate, opts...)
+	fuego.Delete(s, "/admin/consumers/{id}", m.remove, opts...)
 }
 
 func (m *ConsumerModule) list(c fuego.ContextNoBody) (any, error) {
@@ -40,9 +43,12 @@ func (m *ConsumerModule) list(c fuego.ContextNoBody) (any, error) {
 
 func (m *ConsumerModule) getByID(c fuego.ContextNoBody) (any, error) {
 	id := c.Request().PathValue("id")
+	if err := checkID(id); err != nil {
+		return nil, err
+	}
 	consumer, err := m.svc.GetByID(c.Context(), id)
 	if err != nil {
-		return nil, fuego.NotFoundError{Title: "Consumer not found", Detail: err.Error()}
+		return nil, fuego.NotFoundError{Title: "Consumer not found"}
 	}
 	return consumer, nil
 }
@@ -54,8 +60,36 @@ func (m *ConsumerModule) create(c fuego.ContextWithBody[model.CreateConsumerRequ
 	}
 
 	resp, err := m.svc.Create(c.Context(), &req, m.domain)
-	if err != nil {
+	switch {
+	case errors.Is(err, service.ErrNameTaken):
+		return nil, fuego.ConflictError{Title: "consumer name already exists"}
+	case errors.Is(err, service.ErrInvalidPrefix):
+		return nil, badRequest("invalid email prefix")
+	case err != nil:
 		return nil, err
 	}
 	return resp, nil
+}
+
+func (m *ConsumerModule) rotate(c fuego.ContextNoBody) (any, error) {
+	id := c.Request().PathValue("id")
+	if err := checkID(id); err != nil {
+		return nil, err
+	}
+	creds, err := m.svc.Rotate(c.Context(), id)
+	if err != nil {
+		return nil, consumerError(err)
+	}
+	return creds, nil
+}
+
+func (m *ConsumerModule) remove(c fuego.ContextNoBody) (any, error) {
+	id := c.Request().PathValue("id")
+	if err := checkID(id); err != nil {
+		return nil, err
+	}
+	if err := m.svc.Delete(c.Context(), id); err != nil {
+		return nil, consumerError(err)
+	}
+	return map[string]string{"status": "deleted"}, nil
 }

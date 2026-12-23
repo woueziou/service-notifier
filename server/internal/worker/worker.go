@@ -127,7 +127,7 @@ func (w *Worker) processMessage(ctx context.Context, msg redis.XMessage) {
 
 	if retryCount >= maxRetries {
 		// Move to DLQ
-		w.sendToDLQ(ctx, msg)
+		w.sendToDLQ(ctx, msg, err.Error())
 		if err := w.jobRepo.MarkFailed(ctx, jobID, err.Error()); err != nil {
 			slog.Error("failed to mark job failed", "job_id", jobID, "error", err)
 		}
@@ -162,11 +162,12 @@ func (w *Worker) processMessage(ctx context.Context, msg redis.XMessage) {
 	}
 }
 
-func (w *Worker) sendToDLQ(ctx context.Context, msg redis.XMessage) {
+func (w *Worker) sendToDLQ(ctx context.Context, msg redis.XMessage, lastError string) {
 	values := make(map[string]interface{})
 	for k, v := range msg.Values {
 		values[k] = v
 	}
+	values["last_error"] = lastError
 	values["failed_at"] = time.Now().UTC().Format(time.RFC3339)
 
 	if err := w.rdb.XAdd(ctx, &redis.XAddArgs{

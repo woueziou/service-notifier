@@ -1,101 +1,75 @@
 const API_BASE = import.meta.env.VITE_API_URL || "/api"
 
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message)
+    this.name = "ApiError"
+  }
+}
+
 /**
- * Base API fetch with cookie-based session auth.
- * On 401, redirects to /login.
+ * Appel à l'API avec le cookie de session. Ne redirige jamais : l'expiration
+ * de session est traitée en un seul endroit (voir main.tsx).
  */
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...options?.headers,
-    },
+    headers: { "Content-Type": "application/json", ...options?.headers },
+  }).catch(() => {
+    throw new ApiError(0, "network error")
   })
-  if (res.status === 401) {
-    window.location.href = "/login"
-    throw new Error("Session expired")
-  }
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw new Error(err.message || `HTTP ${res.status}`)
+    // Les handlers Fuego renvoient { title }, les middlewares { message }.
+    // `detail` n'est jamais lu : il peut contenir des messages de base de données.
+    const body = (await res.json().catch(() => ({}))) as { message?: string; title?: string }
+    throw new ApiError(res.status, body.message || body.title || `HTTP ${res.status}`)
   }
-  return res.json()
+  // Une page HTML en 200 signale un proxy /api absent (repli SPA de nginx).
+  return res.json().catch(() => {
+    throw new ApiError(res.status, "invalid response")
+  })
 }
 
 // --- Auth ---
 
+export type Role = "viewer" | "admin" | "super_admin"
+
 export interface MeResponse {
   email: string
-  role: "viewer" | "admin" | "super_admin"
+  role: Role
   created_at: string
 }
 
 export interface AdminUser {
   id: string
   email: string
-  role: "viewer" | "admin" | "super_admin"
+  role: Role
   created_at: string
 }
 
+/** Répond toujours « check_your_email », que le compte existe ou non. */
 export async function requestLogin(email: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/auth/request-login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email }),
-  })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw new Error(err.message || `Request failed (${res.status})`)
-  }
-  // Always returns { status: "check_your_email" } — no leak
+  await api("/auth/request-login", { method: "POST", body: JSON.stringify({ email }) })
 }
 
 export async function verifyLogin(email: string, code: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/auth/verify-login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, code }),
-    credentials: "include",
-  })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw new Error(err.message || `Verification failed (${res.status})`)
-  }
-  // Session cookie is set by the server
+  await api("/auth/verify-login", { method: "POST", body: JSON.stringify({ email, code }) })
 }
 
 export async function logout(): Promise<void> {
-  await fetch(`${API_BASE}/auth/logout`, {
-    method: "POST",
-    credentials: "include",
-  })
+  await api("/auth/logout", { method: "POST" })
 }
 
-export async function whoami(): Promise<MeResponse> {
-  const res = await fetch(`${API_BASE}/auth/me`, {
-    credentials: "include",
-  })
-  if (!res.ok) {
-    throw new Error("Not authenticated")
-  }
-  return res.json()
-}
+export const whoami = () => api<MeResponse>("/auth/me")
 
-export async function listAdminUsers(): Promise<AdminUser[]> {
-  return api<AdminUser[]>("/auth/admin-users")
-}
+export const listAdminUsers = () => api<AdminUser[]>("/auth/admin-users")
 
-export async function addAdminUser(
-  email: string,
-  role: "viewer" | "admin"
-): Promise<AdminUser> {
-  return api<AdminUser>("/auth/admin-users", {
-    method: "POST",
-    body: JSON.stringify({ email, role }),
-  })
-}
+export const addAdminUser = (email: string, role: "viewer" | "admin") =>
+  api<AdminUser>("/auth/admin-users", { method: "POST", body: JSON.stringify({ email, role }) })
 
 export async function deleteAdminUser(id: string): Promise<void> {
   await api(`/auth/admin-users/${id}`, { method: "DELETE" })
@@ -110,6 +84,8 @@ export interface Consumer {
   sender_email: string
   active: boolean
   suspended: boolean
+  suspended_reason?: string
+  suspended_at?: string
   created_at: string
 }
 
@@ -124,12 +100,17 @@ export interface CreateConsumerResponse {
   email_prefix: string
   sender_email: string
   api_key: string
+  /** Renvoyé une seule fois, à la création. */
+  hmac_secret?: string
 }
+
+export type JobStatus = "pending" | "delivered" | "failed" | "bounced"
 
 export interface Job {
   id: string
   consumer_id: string
-  status: "pending" | "delivered" | "failed" | "bounced"
+  status: JobStatus
+  /** Tableau JSON sérialisé, ex. '["a@b.c"]'. */
   to: string
   subject: string
   body?: string
@@ -151,45 +132,56 @@ export interface DLQEntry {
   fields: Record<string, string>
 }
 
-export interface DashboardStats {
-  consumers: number
-  jobs_today: number
-  dlq_depth: number
+export interface DLQPage {
+  /** Les plus récents d'abord. */
+  entries: DLQEntry[]
+  total: number
+  next_cursor?: string
 }
 
-// --- API functions ---
+export type JobSortKey = "created_at" | "status" | "subject" | "to"
 
-export async function listConsumers(): Promise<Consumer[]> {
-  return api<Consumer[]>("/admin/consumers")
-}
-
-export async function getConsumer(id: string): Promise<Consumer> {
-  return api<Consumer>(`/admin/consumers/${id}`)
-}
-
-export async function createConsumer(
-  data: CreateConsumerRequest
-): Promise<CreateConsumerResponse> {
-  return api<CreateConsumerResponse>("/admin/consumers", {
-    method: "POST",
-    body: JSON.stringify(data),
-  })
-}
-
-export async function listJobs(params?: {
+export interface ListJobsParams {
   consumer_id?: string
   status?: string
   limit?: number
   offset?: number
-}): Promise<JobListResponse> {
-  const search = new URLSearchParams()
-  if (params?.consumer_id) search.set("consumer_id", params.consumer_id)
-  if (params?.status) search.set("status", params.status)
-  if (params?.limit) search.set("limit", String(params.limit))
-  if (params?.offset) search.set("offset", String(params.offset))
-  const qs = search.toString()
-  return api<JobListResponse>(`/admin/jobs${qs ? "?" + qs : ""}`)
+  /** Recherche sur les destinataires, l'objet et l'identifiant. */
+  q?: string
+  /** Bornes ISO 8601 sur la date de création (from inclus, to exclu). */
+  from?: string
+  to?: string
+  sort?: JobSortKey
+  order?: "asc" | "desc"
 }
+
+export function parseRecipients(to: string): string[] {
+  try {
+    const v: unknown = JSON.parse(to)
+    if (Array.isArray(v)) return v.map(String)
+  } catch {
+    /* ancien format : chaîne simple */
+  }
+  return to ? [to] : []
+}
+
+// --- API functions ---
+
+export const listConsumers = () => api<Consumer[]>("/admin/consumers")
+
+export const getConsumer = (id: string) => api<Consumer>(`/admin/consumers/${id}`)
+
+export const createConsumer = (data: CreateConsumerRequest) =>
+  api<CreateConsumerResponse>("/admin/consumers", { method: "POST", body: JSON.stringify(data) })
+
+const query = (params: object) => {
+  const search = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "" && v !== 0) search.set(k, String(v))
+  const qs = search.toString()
+  return qs ? `?${qs}` : ""
+}
+
+export const listJobs = (params: ListJobsParams = {}) => api<JobListResponse>(`/admin/jobs${query(params)}`)
 
 export async function getJob(id: string): Promise<Job> {
   return api<Job>(`/admin/jobs/${id}`)
@@ -203,18 +195,70 @@ export async function reactivateConsumer(id: string): Promise<void> {
   await api(`/admin/consumers/${id}/reactivate`, { method: "POST" })
 }
 
-export async function listDLQ(params?: {
-  count?: number
-}): Promise<DLQEntry[]> {
-  const search = new URLSearchParams()
-  if (params?.count) search.set("count", String(params.count))
-  const qs = search.toString()
-  return api<DLQEntry[]>(`/admin/dlq${qs ? "?" + qs : ""}`)
-}
+export const listDLQ = (params: { count?: number; cursor?: string } = {}) => api<DLQPage>(`/admin/dlq${query(params)}`)
 
 export async function replayDLQ(id: string): Promise<void> {
   await api(`/admin/dlq/${id}/replay`, { method: "POST" })
 }
+
+export interface ReplayResult {
+  id: string
+  ok: boolean
+  error?: string
+}
+
+export const replayManyDLQ = (ids: string[]) =>
+  api<{ results: ReplayResult[] }>("/admin/dlq/replay", { method: "POST", body: JSON.stringify({ ids }) })
+
+export const resendJob = (id: string) => api<{ job_id: string }>(`/admin/jobs/${id}/resend`, { method: "POST" })
+
+export interface Credentials {
+  api_key: string
+  hmac_secret: string
+}
+
+export const rotateKey = (id: string) => api<Credentials>(`/admin/consumers/${id}/rotate-key`, { method: "POST" })
+
+export async function deleteConsumer(id: string): Promise<void> {
+  await api(`/admin/consumers/${id}`, { method: "DELETE" })
+}
+
+export interface ActivityDay {
+  /** Jour local au format AAAA-MM-JJ. */
+  date: string
+  delivered: number
+  failed: number
+  bounced: number
+  pending: number
+}
+
+export const getActivity = (params: { days: number; consumer_id?: string }) =>
+  api<ActivityDay[]>(`/admin/stats/activity${query({ ...params, tz: Intl.DateTimeFormat().resolvedOptions().timeZone })}`)
+
+export interface AuditLog {
+  id: string
+  consumer_id: string
+  ip: string
+  endpoint: string
+  method: string
+  status_code: number
+  job_id: string
+  created_at: string
+}
+
+export const listAuditLogs = (params: { consumer_id: string; limit?: number; offset?: number }) =>
+  api<{ logs: AuditLog[]; total: number }>(`/admin/audit-logs${query(params)}`)
+
+export interface ServerConfig {
+  sender_domain: string
+  rate_limit_per_consumer: number
+  rate_limit_per_ip: number
+  max_retries: number
+  max_bounce_rate: number
+  min_jobs_for_bounce: number
+}
+
+export const getConfig = () => api<ServerConfig>("/admin/config")
 
 // --- Stats ---
 
@@ -245,3 +289,13 @@ export interface StatsResponse {
 export async function getStats(): Promise<StatsResponse> {
   return api<StatsResponse>("/admin/stats")
 }
+
+// --- Santé du serveur ---
+
+export interface HealthResponse {
+  status: string
+  db: boolean
+  redis: boolean
+}
+
+export const getHealth = () => api<HealthResponse>("/health")

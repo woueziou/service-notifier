@@ -40,6 +40,7 @@ func (m *DispatchModule) send(c fuego.ContextWithBody[model.SendRequest]) (*mode
 	if err != nil {
 		return nil, err
 	}
+	setAuditJobID(c.Context(), resp.JobID)
 	return resp, nil
 }
 

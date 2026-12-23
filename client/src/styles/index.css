@@ -1,0 +1,54 @@
+@import "@fontsource/lato/latin-400.css";
+@import "@fontsource/lato/latin-400-italic.css";
+@import "@fontsource/lato/latin-700.css";
+@import "@fontsource/lato/latin-900.css";
+@import "@fontsource/lato/latin-ext-400.css";
+@import "@fontsource/lato/latin-ext-700.css";
+@import "@fontsource/monaspace-argon/latin-400.css";
+@import "@fontsource/monaspace-argon/latin-600.css";
+@import "./tokens.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * { @apply border-border; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  body {
+    @apply bg-background font-sans text-base text-foreground antialiased;
+    font-feature-settings: "kern", "liga";
+    text-rendering: optimizeLegibility;
+  }
+  h1, h2, h3 { text-wrap: balance; }
+  p { text-wrap: pretty; }
+  ::selection { background: rgb(var(--brand-gold) / 0.35); color: rgb(var(--foreground)); }
+  :root { caret-color: rgb(var(--brand)); accent-color: rgb(var(--primary)); }
+  * { scrollbar-width: thin; scrollbar-color: rgb(var(--border-strong)) transparent; }
+  :focus-visible { outline: 2px solid rgb(var(--ring)); outline-offset: 2px; border-radius: 4px; }
+  a { text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  code, kbd, samp, pre { @apply font-mono; }
+  .font-mono { font-feature-settings: "calt" 0, "liga" 0, "zero" 1; font-variant-numeric: tabular-nums; }
+}
+
+@layer components {
+  /* Voile unique des surcouches modales (voir DESIGN.md, « Surcouches »). */
+  .overlay-scrim {
+    background: rgb(var(--scrim) / var(--scrim-opacity));
+    -webkit-backdrop-filter: blur(var(--scrim-blur));
+    backdrop-filter: blur(var(--scrim-blur));
+  }
+  .link {
+    @apply font-bold text-brand underline decoration-brand/30 transition-colors hover:decoration-brand;
+  }
+  .num { @apply font-mono tabular-nums; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

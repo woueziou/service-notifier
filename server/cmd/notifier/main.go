@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	_ "time/tzdata" // the runtime image has no zone database
 
 	"woueziou/notifier/internal/auth"
 	"woueziou/notifier/internal/config"

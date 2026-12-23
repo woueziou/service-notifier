@@ -108,7 +108,15 @@ func NewFuegoServer(db *gorm.DB, rdb *redis.Client, cfg *ConfigAdapter) *fuego.S
 	consumerModule := handler.NewConsumerModule(consumerSvc, cfg.SenderDomain)
 	consumerModule.Register(s, adminAuth...)
 
-	adminModule := handler.NewAdminModule(rdb, cfg.DLQStream, cfg.StreamName, jobRepo, consumerRepo)
+	abuse := service.DefaultAbuseConfig()
+	adminModule := handler.NewAdminModule(rdb, cfg.DLQStream, cfg.StreamName, jobRepo, consumerRepo, auditRepo, dispatchSvc, handler.Config{
+		SenderDomain:         cfg.SenderDomain,
+		RateLimitPerConsumer: 60,
+		RateLimitPerIP:       120,
+		MaxRetries:           cfg.MaxRetries,
+		MaxBounceRate:        abuse.MaxBounceRate,
+		MinJobsForBounce:     abuse.MinJobsForBounce,
+	})
 	adminModule.Register(s, adminAuth...)
 
 	statsModule := handler.NewStatsModule(consumerRepo, jobRepo, rateLimiter)

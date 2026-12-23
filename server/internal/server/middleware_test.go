@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"woueziou/notifier/internal/handler"
 	"woueziou/notifier/internal/repository"
@@ -22,6 +23,9 @@ type testConsumer struct {
 	APIKeyHash  string `gorm:"not null"`
 	Active      bool   `gorm:"default:true"`
 	Suspended   bool   `gorm:"default:false"`
+	SuspendedReason string
+	SuspendedAt     *time.Time
+	DeletedAt       gorm.DeletedAt
 }
 
 func (testConsumer) TableName() string {

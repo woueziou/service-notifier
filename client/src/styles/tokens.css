@@ -1,0 +1,95 @@
+/*
+ * Jetons de design Notifier (source unique).
+ * Couleurs de marque relevées sur flyasky.com :
+ *   brun  #6C321A  (asky.css, 67 occurrences, survol #4A2110)
+ *   vert  #517842  (<meta name="theme-color">)
+ *   or    #F0A820  (échantillonné sur le logo officiel)
+ * Valeurs en triplets RGB pour permettre rgb(var(--x) / alpha) dans Tailwind.
+ */
+:root {
+  /* Fondation blanc / noir */
+  --background: 255 255 255;
+  --surface: 250 249 247;          /* seconde couche : barre latérale, bandeaux */
+  --muted: 244 241 238;
+  --popover: 255 255 255;
+  --border: 232 227 222;
+  --border-strong: 205 198 191;
+  --foreground: 22 19 16;          /* encre */
+  --muted-foreground: 99 90 83;    /* 6.6:1 sur blanc */
+  --subtle-foreground: 122 113 105;/* 4.6:1 sur blanc, texte secondaire court */
+
+  /* Marque */
+  --brand: 108 50 26;              /* #6C321A, texte et liens */
+  --brand-gold: 240 168 32;        /* #F0A820, jamais en texte sur blanc */
+  --brand-field: 74 33 16;         /* #4A2110, aplats pleine largeur */
+  --brand-field-foreground: 250 240 232;
+  --primary: 108 50 26;
+  --primary-hover: 74 33 16;
+  --primary-foreground: 255 255 255;
+  --ring: 108 50 26;
+
+  /* États : texte / remplissage / fond doux */
+  --success: 61 96 50;             /* texte 6.9:1 */
+  --success-fill: 81 120 66;       /* #517842 */
+  --success-soft: 236 243 232;
+  --warning: 133 84 0;             /* texte 5.9:1 */
+  --warning-fill: 240 168 32;      /* #F0A820 */
+  --warning-soft: 253 243 220;
+  --danger: 168 36 26;             /* texte 7:1 */
+  --danger-fill: 196 52 40;
+  --danger-soft: 252 235 232;
+  --neutral-fill: 150 141 133;
+
+  /* Surcouches modales : un seul voile pour Dialog, AlertDialog, Sheet, palette */
+  --scrim: 22 19 16;
+  --scrim-opacity: 0.24;
+  --scrim-blur: 3px;
+  --shadow: 40 24 12;
+
+  --radius-control: 8px;
+  --sidebar-width: 15rem;
+  color-scheme: light;
+}
+
+.dark {
+  --background: 17 15 13;
+  --surface: 23 20 18;
+  --muted: 33 29 26;
+  --popover: 28 24 22;
+  --border: 46 41 37;
+  --border-strong: 74 67 61;
+  --foreground: 245 242 239;
+  --muted-foreground: 173 164 156;  /* 7.6:1 */
+  --subtle-foreground: 142 133 125; /* 5.1:1 */
+
+  --brand: 230 174 142;             /* brun éclairci pour le texte */
+  --brand-gold: 240 168 32;
+  --brand-field: 46 22 12;
+  --brand-field-foreground: 250 240 232;
+  --primary: 168 90 54;             /* #A85A36, blanc dessus 5:1 */
+  --primary-hover: 147 73 42;
+  --primary-foreground: 255 255 255;
+  --ring: 240 168 32;
+
+  --success: 150 196 132;
+  --success-fill: 105 150 88;
+  --success-soft: 30 42 26;
+  --warning: 244 190 88;
+  --warning-fill: 240 168 32;
+  --warning-soft: 50 38 14;
+  --danger: 244 142 130;
+  --danger-fill: 214 76 62;
+  --danger-soft: 54 24 20;
+  --neutral-fill: 122 113 105;
+
+  --scrim: 0 0 0;
+  --scrim-opacity: 0.45;
+  --shadow: 0 0 0;
+  color-scheme: dark;
+}
+
+/* Moins de transparence demandée : voile plus opaque, pas de flou. */
+@media (prefers-reduced-transparency: reduce) {
+  :root { --scrim-blur: 0px; --scrim-opacity: 0.6; }
+  .dark { --scrim-opacity: 0.75; }
+}

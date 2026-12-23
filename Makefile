@@ -1,7 +1,7 @@
 .PHONY: all dev dev-docker server client run migrate-up migrate-down docker-up docker-down clean
 
 GO=go
-NPM=npm
+BUN=bun
 
 all: dev
 
@@ -26,13 +26,13 @@ swag:
 # --- Client ---
 
 client:
-	cd client && $(NPM) run dev
+	cd client && $(BUN) run dev
 
 client-build:
-	cd client && $(NPM) run build
+	cd client && $(BUN) run build
 
 client-install:
-	cd client && $(NPM) install
+	cd client && $(BUN) install
 
 # --- Docker (runs everything in containers) ---
 # The compose file relies on an external "postgres" container

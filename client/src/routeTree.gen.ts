@@ -9,35 +9,26 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as StatsRouteImport } from './routes/stats'
 import { Route as LoginRouteImport } from './routes/login'
-import { Route as DlqRouteImport } from './routes/dlq'
-import { Route as AdminUsersRouteImport } from './routes/admin-users'
+import { Route as AppRouteImport } from './routes/_app'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as JobsIndexRouteImport } from './routes/jobs/index'
-import { Route as ConsumersIndexRouteImport } from './routes/consumers/index'
-import { Route as JobsJobIdRouteImport } from './routes/jobs/$jobId'
-import { Route as ConsumersCreateRouteImport } from './routes/consumers/create'
-import { Route as ConsumersConsumerIdRouteImport } from './routes/consumers/$consumerId'
+import { Route as AppStatsRouteImport } from './routes/_app/stats'
+import { Route as AppDlqRouteImport } from './routes/_app/dlq'
+import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
+import { Route as AppAdminUsersRouteImport } from './routes/_app/admin-users'
+import { Route as AppJobsIndexRouteImport } from './routes/_app/jobs/index'
+import { Route as AppConsumersIndexRouteImport } from './routes/_app/consumers/index'
+import { Route as AppJobsJobIdRouteImport } from './routes/_app/jobs/$jobId'
+import { Route as AppConsumersCreateRouteImport } from './routes/_app/consumers/create'
+import { Route as AppConsumersConsumerIdRouteImport } from './routes/_app/consumers/$consumerId'
 
-const StatsRoute = StatsRouteImport.update({
-  id: '/stats',
-  path: '/stats',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
-const DlqRoute = DlqRouteImport.update({
-  id: '/dlq',
-  path: '/dlq',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AdminUsersRoute = AdminUsersRouteImport.update({
-  id: '/admin-users',
-  path: '/admin-users',
+const AppRoute = AppRouteImport.update({
+  id: '/_app',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IndexRoute = IndexRouteImport.update({
@@ -45,76 +36,101 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const JobsIndexRoute = JobsIndexRouteImport.update({
+const AppStatsRoute = AppStatsRouteImport.update({
+  id: '/stats',
+  path: '/stats',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppDlqRoute = AppDlqRouteImport.update({
+  id: '/dlq',
+  path: '/dlq',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppDashboardRoute = AppDashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAdminUsersRoute = AppAdminUsersRouteImport.update({
+  id: '/admin-users',
+  path: '/admin-users',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppJobsIndexRoute = AppJobsIndexRouteImport.update({
   id: '/jobs/',
   path: '/jobs/',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => AppRoute,
 } as any)
-const ConsumersIndexRoute = ConsumersIndexRouteImport.update({
+const AppConsumersIndexRoute = AppConsumersIndexRouteImport.update({
   id: '/consumers/',
   path: '/consumers/',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => AppRoute,
 } as any)
-const JobsJobIdRoute = JobsJobIdRouteImport.update({
+const AppJobsJobIdRoute = AppJobsJobIdRouteImport.update({
   id: '/jobs/$jobId',
   path: '/jobs/$jobId',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => AppRoute,
 } as any)
-const ConsumersCreateRoute = ConsumersCreateRouteImport.update({
+const AppConsumersCreateRoute = AppConsumersCreateRouteImport.update({
   id: '/consumers/create',
   path: '/consumers/create',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => AppRoute,
 } as any)
-const ConsumersConsumerIdRoute = ConsumersConsumerIdRouteImport.update({
+const AppConsumersConsumerIdRoute = AppConsumersConsumerIdRouteImport.update({
   id: '/consumers/$consumerId',
   path: '/consumers/$consumerId',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => AppRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/admin-users': typeof AdminUsersRoute
-  '/dlq': typeof DlqRoute
   '/login': typeof LoginRoute
-  '/stats': typeof StatsRoute
-  '/consumers/$consumerId': typeof ConsumersConsumerIdRoute
-  '/consumers/create': typeof ConsumersCreateRoute
-  '/jobs/$jobId': typeof JobsJobIdRoute
-  '/consumers/': typeof ConsumersIndexRoute
-  '/jobs/': typeof JobsIndexRoute
+  '/admin-users': typeof AppAdminUsersRoute
+  '/dashboard': typeof AppDashboardRoute
+  '/dlq': typeof AppDlqRoute
+  '/stats': typeof AppStatsRoute
+  '/consumers/$consumerId': typeof AppConsumersConsumerIdRoute
+  '/consumers/create': typeof AppConsumersCreateRoute
+  '/jobs/$jobId': typeof AppJobsJobIdRoute
+  '/consumers/': typeof AppConsumersIndexRoute
+  '/jobs/': typeof AppJobsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/admin-users': typeof AdminUsersRoute
-  '/dlq': typeof DlqRoute
   '/login': typeof LoginRoute
-  '/stats': typeof StatsRoute
-  '/consumers/$consumerId': typeof ConsumersConsumerIdRoute
-  '/consumers/create': typeof ConsumersCreateRoute
-  '/jobs/$jobId': typeof JobsJobIdRoute
-  '/consumers': typeof ConsumersIndexRoute
-  '/jobs': typeof JobsIndexRoute
+  '/admin-users': typeof AppAdminUsersRoute
+  '/dashboard': typeof AppDashboardRoute
+  '/dlq': typeof AppDlqRoute
+  '/stats': typeof AppStatsRoute
+  '/consumers/$consumerId': typeof AppConsumersConsumerIdRoute
+  '/consumers/create': typeof AppConsumersCreateRoute
+  '/jobs/$jobId': typeof AppJobsJobIdRoute
+  '/consumers': typeof AppConsumersIndexRoute
+  '/jobs': typeof AppJobsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/admin-users': typeof AdminUsersRoute
-  '/dlq': typeof DlqRoute
+  '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
-  '/stats': typeof StatsRoute
-  '/consumers/$consumerId': typeof ConsumersConsumerIdRoute
-  '/consumers/create': typeof ConsumersCreateRoute
-  '/jobs/$jobId': typeof JobsJobIdRoute
-  '/consumers/': typeof ConsumersIndexRoute
-  '/jobs/': typeof JobsIndexRoute
+  '/_app/admin-users': typeof AppAdminUsersRoute
+  '/_app/dashboard': typeof AppDashboardRoute
+  '/_app/dlq': typeof AppDlqRoute
+  '/_app/stats': typeof AppStatsRoute
+  '/_app/consumers/$consumerId': typeof AppConsumersConsumerIdRoute
+  '/_app/consumers/create': typeof AppConsumersCreateRoute
+  '/_app/jobs/$jobId': typeof AppJobsJobIdRoute
+  '/_app/consumers/': typeof AppConsumersIndexRoute
+  '/_app/jobs/': typeof AppJobsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/admin-users'
-    | '/dlq'
     | '/login'
+    | '/admin-users'
+    | '/dashboard'
+    | '/dlq'
     | '/stats'
     | '/consumers/$consumerId'
     | '/consumers/create'
@@ -124,9 +140,10 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/admin-users'
-    | '/dlq'
     | '/login'
+    | '/admin-users'
+    | '/dashboard'
+    | '/dlq'
     | '/stats'
     | '/consumers/$consumerId'
     | '/consumers/create'
@@ -136,39 +153,27 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
-    | '/admin-users'
-    | '/dlq'
+    | '/_app'
     | '/login'
-    | '/stats'
-    | '/consumers/$consumerId'
-    | '/consumers/create'
-    | '/jobs/$jobId'
-    | '/consumers/'
-    | '/jobs/'
+    | '/_app/admin-users'
+    | '/_app/dashboard'
+    | '/_app/dlq'
+    | '/_app/stats'
+    | '/_app/consumers/$consumerId'
+    | '/_app/consumers/create'
+    | '/_app/jobs/$jobId'
+    | '/_app/consumers/'
+    | '/_app/jobs/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AdminUsersRoute: typeof AdminUsersRoute
-  DlqRoute: typeof DlqRoute
+  AppRoute: typeof AppRouteWithChildren
   LoginRoute: typeof LoginRoute
-  StatsRoute: typeof StatsRoute
-  ConsumersConsumerIdRoute: typeof ConsumersConsumerIdRoute
-  ConsumersCreateRoute: typeof ConsumersCreateRoute
-  JobsJobIdRoute: typeof JobsJobIdRoute
-  ConsumersIndexRoute: typeof ConsumersIndexRoute
-  JobsIndexRoute: typeof JobsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/stats': {
-      id: '/stats'
-      path: '/stats'
-      fullPath: '/stats'
-      preLoaderRoute: typeof StatsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/login': {
       id: '/login'
       path: '/login'
@@ -176,18 +181,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/dlq': {
-      id: '/dlq'
-      path: '/dlq'
-      fullPath: '/dlq'
-      preLoaderRoute: typeof DlqRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/admin-users': {
-      id: '/admin-users'
-      path: '/admin-users'
-      fullPath: '/admin-users'
-      preLoaderRoute: typeof AdminUsersRouteImport
+    '/_app': {
+      id: '/_app'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AppRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/': {
@@ -197,55 +195,102 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/jobs/': {
-      id: '/jobs/'
+    '/_app/stats': {
+      id: '/_app/stats'
+      path: '/stats'
+      fullPath: '/stats'
+      preLoaderRoute: typeof AppStatsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/dlq': {
+      id: '/_app/dlq'
+      path: '/dlq'
+      fullPath: '/dlq'
+      preLoaderRoute: typeof AppDlqRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/dashboard': {
+      id: '/_app/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof AppDashboardRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/admin-users': {
+      id: '/_app/admin-users'
+      path: '/admin-users'
+      fullPath: '/admin-users'
+      preLoaderRoute: typeof AppAdminUsersRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/jobs/': {
+      id: '/_app/jobs/'
       path: '/jobs'
       fullPath: '/jobs/'
-      preLoaderRoute: typeof JobsIndexRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AppJobsIndexRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/consumers/': {
-      id: '/consumers/'
+    '/_app/consumers/': {
+      id: '/_app/consumers/'
       path: '/consumers'
       fullPath: '/consumers/'
-      preLoaderRoute: typeof ConsumersIndexRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AppConsumersIndexRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/jobs/$jobId': {
-      id: '/jobs/$jobId'
+    '/_app/jobs/$jobId': {
+      id: '/_app/jobs/$jobId'
       path: '/jobs/$jobId'
       fullPath: '/jobs/$jobId'
-      preLoaderRoute: typeof JobsJobIdRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AppJobsJobIdRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/consumers/create': {
-      id: '/consumers/create'
+    '/_app/consumers/create': {
+      id: '/_app/consumers/create'
       path: '/consumers/create'
       fullPath: '/consumers/create'
-      preLoaderRoute: typeof ConsumersCreateRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AppConsumersCreateRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/consumers/$consumerId': {
-      id: '/consumers/$consumerId'
+    '/_app/consumers/$consumerId': {
+      id: '/_app/consumers/$consumerId'
       path: '/consumers/$consumerId'
       fullPath: '/consumers/$consumerId'
-      preLoaderRoute: typeof ConsumersConsumerIdRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AppConsumersConsumerIdRouteImport
+      parentRoute: typeof AppRoute
     }
   }
 }
 
+interface AppRouteChildren {
+  AppAdminUsersRoute: typeof AppAdminUsersRoute
+  AppDashboardRoute: typeof AppDashboardRoute
+  AppDlqRoute: typeof AppDlqRoute
+  AppStatsRoute: typeof AppStatsRoute
+  AppConsumersConsumerIdRoute: typeof AppConsumersConsumerIdRoute
+  AppConsumersCreateRoute: typeof AppConsumersCreateRoute
+  AppJobsJobIdRoute: typeof AppJobsJobIdRoute
+  AppConsumersIndexRoute: typeof AppConsumersIndexRoute
+  AppJobsIndexRoute: typeof AppJobsIndexRoute
+}
+
+const AppRouteChildren: AppRouteChildren = {
+  AppAdminUsersRoute: AppAdminUsersRoute,
+  AppDashboardRoute: AppDashboardRoute,
+  AppDlqRoute: AppDlqRoute,
+  AppStatsRoute: AppStatsRoute,
+  AppConsumersConsumerIdRoute: AppConsumersConsumerIdRoute,
+  AppConsumersCreateRoute: AppConsumersCreateRoute,
+  AppJobsJobIdRoute: AppJobsJobIdRoute,
+  AppConsumersIndexRoute: AppConsumersIndexRoute,
+  AppJobsIndexRoute: AppJobsIndexRoute,
+}
+
+const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AdminUsersRoute: AdminUsersRoute,
-  DlqRoute: DlqRoute,
+  AppRoute: AppRouteWithChildren,
   LoginRoute: LoginRoute,
-  StatsRoute: StatsRoute,
-  ConsumersConsumerIdRoute: ConsumersConsumerIdRoute,
-  ConsumersCreateRoute: ConsumersCreateRoute,
-  JobsJobIdRoute: JobsJobIdRoute,
-  ConsumersIndexRoute: ConsumersIndexRoute,
-  JobsIndexRoute: JobsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -19,3 +19,7 @@ Thumbs.db
 # Docker
 .env*
 !.env*.example
+
+# TypeScript / TanStack
+*.tsbuildinfo
+client/.tanstack/

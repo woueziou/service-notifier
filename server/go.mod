@@ -3,6 +3,7 @@ module woueziou/notifier
 go 1.25.0
 
 require (
+	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/caarlos0/env/v11 v11.4.1
 	github.com/redis/go-redis/v9 v9.20.0
 	gorm.io/driver/postgres v1.6.0
@@ -10,7 +11,10 @@ require (
 	gorm.io/gorm v1.31.1
 )
 
-require github.com/kr/text v0.2.0 // indirect
+require (
+	github.com/kr/text v0.2.0 // indirect
+	github.com/yuin/gopher-lua v1.1.1 // indirect
+)
 
 require (
 	github.com/beorn7/perks v1.0.1 // indirect

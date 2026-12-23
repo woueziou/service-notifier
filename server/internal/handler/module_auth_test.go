@@ -9,14 +9,14 @@ import (
 )
 
 func TestSessionCookiePathDefault(t *testing.T) {
-	m := NewAuthModule(nil, nil, nil, "", "")
+	m := NewAuthModule(nil, nil, nil, "", "", true)
 	if got := m.sessionCookie("id", 60).Path; got != "/" {
 		t.Fatalf("path = %q, want /", got)
 	}
 }
 
 func TestLogoutClearsCookieOnConfiguredPath(t *testing.T) {
-	m := NewAuthModule(nil, nil, nil, "", "/notifier")
+	m := NewAuthModule(nil, nil, nil, "", "/notifier", true)
 	s := fuego.NewServer()
 	m.Register(s)
 

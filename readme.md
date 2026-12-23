@@ -247,10 +247,13 @@ All configuration is via environment variables. See `server/internal/config/conf
 |----------|---------|-------------|
 | `PORT` | `8080` | HTTP server port |
 | `HOST` | `0.0.0.0` | HTTP bind address |
-| `DATABASE_URL` | `postgres://postgres:...@localhost:5432/notifier?sslmode=disable` | PostgreSQL connection string |
+| `DATABASE_URL` | `postgres://postgres@localhost:5432/notifier?sslmode=disable` | PostgreSQL connection string |
 | `REDIS_HOST` | `localhost` | Redis host |
 | `REDIS_PORT` | `6379` | Redis port |
-| `REDIS_PASSWORD` | `Rd1s_P@ssw0rd_2024` | Redis password |
+| `REDIS_PASSWORD` | (empty) | Redis password |
+| `CORS_ORIGIN` | (empty) | Origins allowed to use the session cookie, comma separated |
+| `SESSION_COOKIE_SECURE` | `true` | `false` only if the console is served over plain HTTP |
+| `TRUSTED_PROXIES` | loopback and private networks | CIDRs whose `X-Forwarded-For` is believed |
 | `REDIS_DB` | `0` | Redis database number |
 | `SMTP_HOST` | `localhost` | SMTP server host |
 | `SMTP_PORT` | `1025` | SMTP server port |

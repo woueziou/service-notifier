@@ -1,11 +1,12 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
+	"github.com/go-fuego/fuego"
 	"woueziou/notifier/internal/model"
 	"woueziou/notifier/internal/service"
-	"github.com/go-fuego/fuego"
 )
 
 // --- Module: Dispatch -------------------------------------------------------
@@ -37,6 +38,9 @@ func (m *DispatchModule) send(c fuego.ContextWithBody[model.SendRequest]) (*mode
 	}
 
 	resp, err := m.svc.Enqueue(c.Context(), consumer, &req)
+	if errors.Is(err, service.ErrInvalidSubject) {
+		return nil, badRequest("subject must be a single line")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -46,9 +50,14 @@ func (m *DispatchModule) send(c fuego.ContextWithBody[model.SendRequest]) (*mode
 
 func (m *DispatchModule) getJob(c fuego.ContextNoBody) (*model.Job, error) {
 	id := c.Request().PathValue("id")
-	job, err := m.svc.GetJob(c.Context(), id)
-	if err != nil {
+	if err := checkID(id); err != nil {
 		return nil, err
+	}
+	consumer := getConsumer(c.Request())
+	job, err := m.svc.GetJob(c.Context(), id)
+	// Someone else's job answers like a missing one.
+	if err != nil || consumer == nil || job.ConsumerID != consumer.ID {
+		return nil, fuego.NotFoundError{Title: "Job not found"}
 	}
 	return job, nil
 }

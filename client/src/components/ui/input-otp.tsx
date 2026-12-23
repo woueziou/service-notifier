@@ -8,7 +8,7 @@ export const InputOTP = React.forwardRef<
 >(({ className, containerClassName, ...props }, ref) => (
   <OTPInput
     ref={ref}
-    containerClassName={cn("flex items-center gap-2 has-[:disabled]:opacity-50", containerClassName)}
+    containerClassName={cn("flex w-full items-center gap-1 has-[:disabled]:opacity-50 sm:gap-2", containerClassName)}
     className={cn("disabled:cursor-not-allowed", className)}
     {...props}
   />
@@ -16,7 +16,7 @@ export const InputOTP = React.forwardRef<
 InputOTP.displayName = "InputOTP"
 
 export const InputOTPGroup = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex items-center gap-2", className)} {...props} />
+  <div className={cn("flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5", className)} {...props} />
 )
 
 export function InputOTPSlot({ index, invalid, className }: { index: number; invalid?: boolean; className?: string }) {
@@ -25,7 +25,7 @@ export function InputOTPSlot({ index, invalid, className }: { index: number; inv
   return (
     <div
       className={cn(
-        "relative flex h-14 w-11 items-center justify-center rounded-md border border-input bg-background font-mono text-xl transition-colors sm:w-12",
+        "relative flex h-12 min-w-0 flex-1 items-center justify-center rounded-md border border-input bg-background font-mono text-lg transition-colors sm:h-14 sm:text-xl",
         isActive && "border-ring outline outline-2 outline-ring/25",
         invalid && "border-danger",
         className,

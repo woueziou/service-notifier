@@ -114,7 +114,7 @@ function LoginPage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault()
-                if (code.length === 6) verify.mutate(code)
+                if (code.length === 8) verify.mutate(code)
               }}
             >
               <button
@@ -127,13 +127,13 @@ function LoginPage() {
               </button>
               <h1 className="text-3xl font-black tracking-[-0.02em]">Saisissez le code</h1>
               <p className="mt-2 text-md text-muted-foreground">
-                Si un compte existe pour <span className="break-all font-bold text-foreground">{email.trim()}</span>, un code à 6 chiffres vient d'y être envoyé. Il est valable 15 minutes.
+                Si un compte existe pour <span className="break-all font-bold text-foreground">{email.trim()}</span>, un code à 8 chiffres vient d'y être envoyé. Il est valable 15 minutes.
               </p>
               <div className="mt-8 flex flex-col gap-2">
                 <Label htmlFor="code">Code de connexion</Label>
                 <InputOTP
                   id="code"
-                  maxLength={6}
+                  maxLength={8}
                   value={code}
                   onChange={(v) => {
                     setCode(v)
@@ -149,13 +149,13 @@ function LoginPage() {
                   aria-describedby={verify.error ? "code-error" : undefined}
                 >
                   <InputOTPGroup>
-                    {[0, 1, 2].map((i) => (
+                    {[0, 1, 2, 3].map((i) => (
                       <InputOTPSlot key={i} index={i} invalid={!!verify.error} />
                     ))}
                   </InputOTPGroup>
-                  <span aria-hidden className="h-px w-3 bg-border-strong" />
+                  <span aria-hidden className="h-px w-2 shrink-0 bg-border-strong sm:w-3" />
                   <InputOTPGroup>
-                    {[3, 4, 5].map((i) => (
+                    {[4, 5, 6, 7].map((i) => (
                       <InputOTPSlot key={i} index={i} invalid={!!verify.error} />
                     ))}
                   </InputOTPGroup>
@@ -166,7 +166,7 @@ function LoginPage() {
                   </p>
                 )}
               </div>
-              <Button type="submit" variant="primary" size="lg" loading={verify.isPending} disabled={code.length !== 6} className="mt-6 w-full">
+              <Button type="submit" variant="primary" size="lg" loading={verify.isPending} disabled={code.length !== 8} className="mt-6 w-full">
                 Se connecter
               </Button>
               <p className="mt-6 text-base text-muted-foreground">
@@ -200,7 +200,7 @@ function LoginPage() {
         </p>
         <dl className="relative grid max-w-md grid-cols-3 gap-6 border-t border-white/20 pt-6">
           {[
-            ["6", "chiffres, à usage unique"],
+            ["8", "chiffres, à usage unique"],
             ["15 min", "de validité du code"],
             ["8 h", "de session"],
           ].map(([value, label]) => (

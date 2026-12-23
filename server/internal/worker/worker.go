@@ -8,20 +8,20 @@ import (
 	"math"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"woueziou/notifier/internal/engine"
 	"woueziou/notifier/internal/repository"
-	"github.com/redis/go-redis/v9"
 )
 
 type Worker struct {
-	id             string
-	rdb            *redis.Client
-	emailEngine    engine.EmailEngine
-	jobRepo        *repository.JobRepo
-	streamName     string
-	consumerGroup  string
-	dlqStream      string
-	maxRetries     int
+	id            string
+	rdb           *redis.Client
+	emailEngine   engine.EmailEngine
+	jobRepo       *repository.JobRepo
+	streamName    string
+	consumerGroup string
+	dlqStream     string
+	maxRetries    int
 }
 
 func New(id string, rdb *redis.Client, emailEngine engine.EmailEngine, jobRepo *repository.JobRepo,
@@ -50,12 +50,14 @@ func (w *Worker) Run(ctx context.Context) {
 		default:
 		}
 
+		w.promoteDue(ctx, time.Now())
+
 		result, err := w.rdb.XReadGroup(ctx, &redis.XReadGroupArgs{
 			Group:    w.consumerGroup,
 			Consumer: w.id,
 			Streams:  []string{w.streamName, ">"},
 			Count:    1,
-			Block:    5 * time.Second,
+			Block:    time.Second,
 		}).Result()
 
 		if err != nil {
@@ -127,7 +129,10 @@ func (w *Worker) processMessage(ctx context.Context, msg redis.XMessage) {
 
 	if retryCount >= maxRetries {
 		// Move to DLQ
-		w.sendToDLQ(ctx, msg, err.Error())
+		if dlqErr := w.sendToDLQ(ctx, msg, err.Error()); dlqErr != nil {
+			slog.Error("failed to move job to DLQ", "job_id", jobID, "error", dlqErr)
+			return // left unacknowledged rather than lost
+		}
 		if err := w.jobRepo.MarkFailed(ctx, jobID, err.Error()); err != nil {
 			slog.Error("failed to mark job failed", "job_id", jobID, "error", err)
 		}
@@ -136,11 +141,10 @@ func (w *Worker) processMessage(ctx context.Context, msg redis.XMessage) {
 		return
 	}
 
-	// Re-enqueue with backoff
-	w.ack(ctx, msg.ID)
+	// Schedule the retry; promoteDue re-enqueues it once the backoff has passed.
 	backoff := time.Duration(math.Pow(2, float64(retryCount+1))) * time.Second
 
-	values := map[string]interface{}{
+	payload, err2 := json.Marshal(map[string]interface{}{
 		"job_id":       jobID,
 		"consumer_id":  consumerID,
 		"sender_email": senderEmail,
@@ -151,18 +155,46 @@ func (w *Worker) processMessage(ctx context.Context, msg redis.XMessage) {
 		"max_retries":  maxRetries,
 		"created_at":   time.Now().UTC().Format(time.RFC3339),
 		"last_error":   err.Error(),
-		"next_attempt": time.Now().UTC().Add(backoff).Format(time.RFC3339),
+	})
+	if err2 == nil {
+		err2 = w.rdb.ZAdd(ctx, w.delayedKey(), redis.Z{
+			Score:  float64(time.Now().Add(backoff).UnixMilli()),
+			Member: string(payload),
+		}).Err()
 	}
+	if err2 != nil {
+		slog.Error("failed to schedule retry", "job_id", jobID, "error", err2)
+		return // left unacknowledged rather than lost
+	}
+	w.ack(ctx, msg.ID)
+}
 
-	if err := w.rdb.XAdd(ctx, &redis.XAddArgs{
-		Stream: w.streamName,
-		Values: values,
-	}).Err(); err != nil {
-		slog.Error("failed to re-enqueue job", "job_id", jobID, "error", err)
+func (w *Worker) delayedKey() string { return w.streamName + ":delayed" }
+
+// promoteScript moves due retries to the stream in one step, so that several
+// workers never enqueue the same one twice.
+var promoteScript = redis.NewScript(`
+local due = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, 20)
+for _, member in ipairs(due) do
+  local args = {}
+  for k, v in pairs(cjson.decode(member)) do
+    args[#args + 1] = k
+    args[#args + 1] = tostring(v)
+  end
+  redis.call('XADD', KEYS[2], '*', unpack(args))
+  redis.call('ZREM', KEYS[1], member)
+end
+return #due
+`)
+
+func (w *Worker) promoteDue(ctx context.Context, now time.Time) {
+	err := promoteScript.Run(ctx, w.rdb, []string{w.delayedKey(), w.streamName}, now.UnixMilli()).Err()
+	if err != nil && ctx.Err() == nil {
+		slog.Error("failed to promote retries", "worker", w.id, "error", err)
 	}
 }
 
-func (w *Worker) sendToDLQ(ctx context.Context, msg redis.XMessage, lastError string) {
+func (w *Worker) sendToDLQ(ctx context.Context, msg redis.XMessage, lastError string) error {
 	values := make(map[string]interface{})
 	for k, v := range msg.Values {
 		values[k] = v
@@ -170,12 +202,10 @@ func (w *Worker) sendToDLQ(ctx context.Context, msg redis.XMessage, lastError st
 	values["last_error"] = lastError
 	values["failed_at"] = time.Now().UTC().Format(time.RFC3339)
 
-	if err := w.rdb.XAdd(ctx, &redis.XAddArgs{
+	return w.rdb.XAdd(ctx, &redis.XAddArgs{
 		Stream: w.dlqStream,
 		Values: values,
-	}).Err(); err != nil {
-		slog.Error("failed to add to DLQ", "error", err)
-	}
+	}).Err()
 }
 
 func (w *Worker) ack(ctx context.Context, msgID string) {

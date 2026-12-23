@@ -1,6 +1,7 @@
 package service
 
 import (
+	"os"
 	"context"
 	"testing"
 
@@ -12,7 +13,7 @@ import (
 // To run:
 //   REDIS_TEST=1 go test ./internal/service/ -run TestRateLimiter_Allow_Integration -v
 //
-// Prerequisites: Redis running on localhost:6379 with password "Rd1s_P@ssw0rd_2024"
+// Prerequisites: Redis running on localhost:6379, password in REDIS_PASSWORD
 func TestRateLimiter_Allow_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test")
@@ -20,7 +21,7 @@ func TestRateLimiter_Allow_Integration(t *testing.T) {
 
 	rdb := redis.NewClient(&redis.Options{
 		Addr:     "localhost:6379",
-		Password: "Rd1s_P@ssw0rd_2024",
+		Password: os.Getenv("REDIS_PASSWORD"),
 		DB:       0,
 	})
 
@@ -69,7 +70,7 @@ func TestRateLimiter_Allow_Twice(t *testing.T) {
 
 	rdb := redis.NewClient(&redis.Options{
 		Addr:     "localhost:6379",
-		Password: "Rd1s_P@ssw0rd_2024",
+		Password: os.Getenv("REDIS_PASSWORD"),
 		DB:       0,
 	})
 
@@ -104,7 +105,7 @@ func TestRateLimiter_Allow_DifferentConsumers(t *testing.T) {
 
 	rdb := redis.NewClient(&redis.Options{
 		Addr:     "localhost:6379",
-		Password: "Rd1s_P@ssw0rd_2024",
+		Password: os.Getenv("REDIS_PASSWORD"),
 		DB:       0,
 	})
 

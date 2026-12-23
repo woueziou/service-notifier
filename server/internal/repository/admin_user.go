@@ -19,7 +19,7 @@ func NewAdminUserRepo(db *gorm.DB) *AdminUserRepo {
 // FindByEmail looks up an admin user by email.
 func (r *AdminUserRepo) FindByEmail(ctx context.Context, email string) (*model.AdminUser, error) {
 	var user model.AdminUser
-	err := r.db.WithContext(ctx).Where("email = ?", email).First(&user).Error
+	err := r.db.WithContext(ctx).Where("LOWER(email) = LOWER(?)", email).First(&user).Error
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			return nil, nil

@@ -345,6 +345,9 @@ func (m *AdminModule) resendJob(c fuego.ContextNoBody) (any, error) {
 		return nil, fuego.ConflictError{Title: "job has no readable recipients"}
 	}
 	resp, err := m.dispatch.Enqueue(c.Context(), consumer, &model.SendRequest{To: to, Subject: job.Subject, Body: job.Body})
+	if errors.Is(err, service.ErrInvalidSubject) {
+		return nil, badRequest("subject must be a single line")
+	}
 	if err != nil {
 		return nil, err
 	}
